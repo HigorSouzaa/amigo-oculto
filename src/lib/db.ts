@@ -1,9 +1,10 @@
 import { MongoClient, type Collection, type Db } from "mongodb";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { FixedAssignment } from "./draw";
 
 export type Participant = { id: string; name: string; nameKey: string; pinHash: string; joinedAt: Date; recipientId?: string; redrawNotice?: boolean };
-export type Group = { _id: string; token: string; name: string; status: "open" | "drawn"; participants: Participant[]; createdAt: Date; drawnAt?: Date };
+export type Group = { _id: string; token: string; name: string; status: "open" | "drawn"; participants: Participant[]; fixedAssignments?: FixedAssignment[]; createdAt: Date; drawnAt?: Date };
 let clientPromise: Promise<MongoClient> | undefined;
 const localPath = path.join(process.cwd(), ".local-data", "groups.json");
 type LocalStore = { groups: Group[] };

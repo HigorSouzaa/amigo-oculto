@@ -58,16 +58,24 @@ export async function DELETE(request: Request, { params }: Params) {
       const group = await localFind(item => item._id === id);
       if (!group) return fail(404, "GROUP_NOT_FOUND", "Grupo não encontrado.");
       if (group.status !== "open") return fail(409, "GROUP_DRAWN_REORGANIZE_REQUIRED", "Reorganize o sorteio antes de excluir um participante.");
+      if (group.fixedAssignments?.some(pair => pair.giverId === participantId || pair.recipientId === participantId)) return fail(409, "FIXED_ASSIGNMENT_EXISTS", "Remova primeiro a combinação garantida que envolve esta pessoa.");
       if (!group.participants.some(item => item.id === participantId)) return fail(404, "PARTICIPANT_NOT_FOUND", "Participante não encontrado.");
       await localUpdate(id, item => { item.participants = item.participants.filter(person => person.id !== participantId); });
       return NextResponse.json({ ok: true });
     }
     const groups = await collection();
-    const result = await groups.updateOne({ _id: id, status: "open", "participants.id": participantId }, { $pull: { participants: { id: participantId } } });
+    const snapshot = await groups.findOne({ _id: id }, { projection: { status: 1, participants: 1, fixedAssignments: 1 } });
+    if (!snapshot) return fail(404, "GROUP_NOT_FOUND", "Grupo não encontrado.");
+    if (snapshot.status !== "open") return fail(409, "GROUP_DRAWN_REORGANIZE_REQUIRED", "Reorganize o sorteio antes de excluir um participante.");
+    if (snapshot.fixedAssignments?.some(pair => pair.giverId === participantId || pair.recipientId === participantId)) return fail(409, "FIXED_ASSIGNMENT_EXISTS", "Remova primeiro a combinação garantida que envolve esta pessoa.");
+    const filter: Record<string, unknown> = { _id: id, status: "open", participants: snapshot.participants, "participants.id": participantId };
+    filter.fixedAssignments = snapshot.fixedAssignments === undefined ? { $exists: false } : snapshot.fixedAssignments;
+    const result = await groups.updateOne(filter, { $pull: { participants: { id: participantId } } });
     if (result.modifiedCount) return NextResponse.json({ ok: true });
-    const group = await groups.findOne({ _id: id }, { projection: { status: 1, "participants.id": 1 } });
-    if (!group) return fail(404, "GROUP_NOT_FOUND", "Grupo não encontrado.");
-    if (group.status !== "open") return fail(409, "GROUP_DRAWN_REORGANIZE_REQUIRED", "Reorganize o sorteio antes de excluir um participante.");
-    return fail(404, "PARTICIPANT_NOT_FOUND", "Participante não encontrado.");
+    const current = await groups.findOne({ _id: id }, { projection: { status: 1, "participants.id": 1 } });
+    if (!current) return fail(404, "GROUP_NOT_FOUND", "Grupo não encontrado.");
+    if (current.status !== "open") return fail(409, "GROUP_DRAWN_REORGANIZE_REQUIRED", "Reorganize o sorteio antes de excluir um participante.");
+    if (!current.participants.some(item => item.id === participantId)) return fail(404, "PARTICIPANT_NOT_FOUND", "Participante não encontrado.");
+    return fail(409, "GROUP_CHANGED", "O grupo mudou. Atualize o painel e tente novamente.");
   } catch (error) { return safeError(error); }
 }
